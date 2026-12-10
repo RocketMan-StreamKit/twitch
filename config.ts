@@ -649,6 +649,24 @@ const buildConfigFields = (
     },
   ];
 
+  const clipSharingField: AddonConfigField = {
+    key: 'share_clips',
+    type: 'boolean',
+    default: true,
+    editor: {
+      label: {
+        en: 'Save clip information on the StreamKit+ server',
+        ru: 'Сохранять информацию о клипах на сервере StreamKit+',
+        uk: 'Зберігати інформацію про кліпи на сервері StreamKit+',
+      },
+      description: {
+        en: 'Keeps data about the 200 newest clips of your channel on the server so that other RocketMan products can show them',
+        ru: 'Хранит на сервере данные о 200 последних клипах вашего канала, чтобы другие продукты RocketMan могли их показывать',
+        uk: 'Зберігає на сервері дані про 200 останніх кліпів вашого каналу, щоб інші продукти RocketMan могли їх показувати',
+      },
+    },
+  };
+
   const raidShoutoutFields: AddonConfigSchema = [
     {
       key: 'auto_shoutout_on_raid',
@@ -872,6 +890,7 @@ const buildConfigFields = (
         },
         items: clipAutomationFields,
       },
+      clipSharingField,
       {
         key: 'auto_raid_shoutout',
         type: 'spoiler',

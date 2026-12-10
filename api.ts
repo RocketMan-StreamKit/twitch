@@ -73,6 +73,40 @@ export type TwitchChatSettings = {
   follower_mode_duration: number | null;
 };
 
+/** Clip object returned by Helix Get Clips (fields used by the addon). */
+export type TwitchHelixClip = {
+  /** Clip id / slug. */
+  id: string;
+  /** Public clip page URL. */
+  url: string;
+  /** Embeddable player URL. */
+  embed_url: string;
+  /** Channel the clip belongs to. */
+  broadcaster_id: string;
+  /** User who created the clip. */
+  creator_id: string;
+  /** Display name of the clip creator. */
+  creator_name: string;
+  /** Source video id; empty when the video is not available. */
+  video_id: string;
+  /** Category id of the stream at the clipped moment. */
+  game_id: string;
+  /** Clip language code. */
+  language: string;
+  /** Clip title. */
+  title: string;
+  /** View count at request time. */
+  view_count: number;
+  /** When the clip was created (RFC3339). */
+  created_at: string;
+  /** Preview image URL. */
+  thumbnail_url: string;
+  /** Length in seconds. */
+  duration: number;
+  /** Seconds from the video start to the clip start; null when unknown. */
+  vod_offset: number | null;
+};
+
 export const TwitchApi = new (class {
   accessToken: string | null = null;
   botAccessToken: string | null = null;
@@ -1248,6 +1282,108 @@ export const TwitchApi = new (class {
       console.error('Failed to fetch Twitch clip:', message);
       return { success: false, message };
     }
+  }
+
+  /**
+   * Fetches one page of channel clips created inside a time window. Twitch
+   * orders the results by view count, not by date.
+   * @param broadcasterId Twitch user id of the channel.
+   * @param startedAt Window start (RFC3339).
+   * @param endedAt Window end (RFC3339).
+   * @param cursor Pagination cursor from the previous page.
+   * @example
+   * const page = await TwitchApi.ListClips('123', '2026-01-01T00:00:00Z', '2026-01-08T00:00:00Z');
+   */
+  async ListClips(
+    broadcasterId: string,
+    startedAt: string,
+    endedAt: string,
+    cursor?: string
+  ): Promise<{
+    success: boolean;
+    clips: TwitchHelixClip[];
+    cursor?: string;
+    message?: string;
+  }> {
+    if (!this.accessToken) {
+      return { success: false, clips: [], message: 'Twitch is not authorized' };
+    }
+
+    try {
+      const query = new URLSearchParams({
+        broadcaster_id: broadcasterId,
+        started_at: startedAt,
+        ended_at: endedAt,
+        first: '100',
+      });
+      if (cursor) {
+        query.set('after', cursor);
+      }
+      const response = await network.request.get(
+        `https://api.twitch.tv/helix/clips?${query}`,
+        this.authHeaders()
+      );
+      const parsed = this.parseHelixBody<{
+        data?: TwitchHelixClip[];
+        pagination?: { cursor?: string };
+      }>(response, 'Failed to list Twitch clips');
+      if (!parsed.ok) {
+        return { success: false, clips: [], message: parsed.message };
+      }
+
+      return {
+        success: true,
+        clips: parsed.body.data ?? [],
+        cursor: parsed.body.pagination?.cursor,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to list Twitch clips';
+      return { success: false, clips: [], message };
+    }
+  }
+
+  /**
+   * Returns start times of past broadcasts (VOD type `archive`) by video id.
+   * Deleted videos, highlights and uploads are absent from the result.
+   * @param videoIds Twitch video ids.
+   * @example
+   * const starts = await TwitchApi.GetArchiveStartTimes(['335921245']);
+   * starts.get('335921245'); // '2026-01-01T18:00:00Z'
+   */
+  async GetArchiveStartTimes(videoIds: string[]): Promise<Map<string, string>> {
+    const starts = new Map<string, string>();
+    if (!this.accessToken) {
+      return starts;
+    }
+
+    for (let offset = 0; offset < videoIds.length; offset += 100) {
+      try {
+        const query = new URLSearchParams();
+        for (const id of videoIds.slice(offset, offset + 100)) {
+          query.append('id', id);
+        }
+        const response = await network.request.get(
+          `https://api.twitch.tv/helix/videos?${query}`,
+          this.authHeaders()
+        );
+        const parsed = this.parseHelixBody<{
+          data?: Array<{ id: string; type: string; created_at: string }>;
+        }>(response, 'Failed to fetch Twitch videos');
+        if (!parsed.ok) {
+          continue;
+        }
+        for (const video of parsed.body.data ?? []) {
+          if (video.type === 'archive') {
+            starts.set(video.id, video.created_at);
+          }
+        }
+      } catch (error) {
+        // Twitch answers 404 when none of the requested videos exist anymore.
+        console.warn('Failed to fetch Twitch videos:', error);
+      }
+    }
+    return starts;
   }
 
   /**

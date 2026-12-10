@@ -37,6 +37,8 @@ export type TwitchAddonSettings = {
   autoClipPostChat: boolean;
   /** Auto-created clip length in seconds (addon setting range: 15–60). */
   autoClipDurationSeconds: number;
+  /** When true, stores information about channel clips on the StreamKit+ server. */
+  shareClips: boolean;
   /** When true, sends a Helix shoutout to the raiding channel. */
   autoShoutoutOnRaid: boolean;
   /** Minimum raid viewer count required before auto-shoutout runs. */
@@ -89,6 +91,7 @@ const DEFAULTS: TwitchAddonSettings = {
   autoClipOnOverlay: false,
   autoClipPostChat: true,
   autoClipDurationSeconds: 30,
+  shareClips: true,
   autoShoutoutOnRaid: false,
   autoShoutoutMinViewers: 10,
   autoShoutoutDelaySeconds: 10,
@@ -243,6 +246,7 @@ export const reloadSettings = async (): Promise<TwitchAddonSettings> => {
       params.auto_clip_duration_seconds,
       DEFAULTS.autoClipDurationSeconds
     ),
+    shareClips: params.share_clips !== false,
     autoShoutoutOnRaid: params.auto_shoutout_on_raid === true,
     autoShoutoutMinViewers: readPositiveInt(
       params.auto_shoutout_min_viewers,

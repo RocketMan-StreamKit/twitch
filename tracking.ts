@@ -7,6 +7,7 @@ import {
   sendChatMessageWithCredentials,
 } from './chat-sender';
 import { startChatMonitor, stopChatMonitor } from './chat-monitor';
+import { startClipSync, stopClipSync } from './clip-sync';
 import { PLATFORM } from './constants';
 import { TwitchEventSubClient } from './eventsub';
 import { syncMissingChannelPointRewards } from './reward-sync';
@@ -79,6 +80,7 @@ export const startTwitchTracking = async () => {
     await eventSub.start();
     await startChatMonitor(user.id);
     await refreshViewerCount(user.id);
+    startClipSync(user.id);
 
     void syncMissingChannelPointRewards()
       .then(() => syncOnlineRewards())
@@ -127,6 +129,7 @@ export const stopTwitchTracking = (options?: { notify?: boolean }) => {
   void dashboard.offChatSend();
   void dashboard.offRecord();
   resetAutoClipState();
+  stopClipSync();
   resetAutoShoutoutState();
   resetAutoFollowModeState();
   stopChatMonitor();
