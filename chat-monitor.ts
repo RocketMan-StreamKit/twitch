@@ -5,6 +5,7 @@ import {
   pushPinnedChatMessage,
   repushChatMessageWithoutPin,
 } from './dashboard-feed';
+import { excludeNonViewers } from './excluded-chatters';
 import { patchParams } from './params';
 import { getSettings, reloadSettings } from './settings';
 import {
@@ -220,7 +221,10 @@ const pollChatters = async () => {
   await reloadSettings();
   const showJoinLeave = getSettings().showJoinLeave;
 
-  const chatters = await TwitchApi.GetChatters(currentBroadcasterId);
+  const chatters = await excludeNonViewers(
+    await TwitchApi.GetChatters(currentBroadcasterId),
+    currentBroadcasterId
+  );
   const next = new Map(
     chatters.map(chatter => [
       chatter.user_id,
