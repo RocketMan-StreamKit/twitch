@@ -7,6 +7,11 @@ import {
 } from './dashboard-feed';
 import { patchParams } from './params';
 import { getSettings, reloadSettings } from './settings';
+import {
+  recordViewerSnapshot,
+  startViewerActivity,
+  stopViewerActivity,
+} from './viewer-activity';
 
 const CHATTERS_POLL_INTERVAL_MS = 30_000;
 const PINNED_POLL_INTERVAL_MS = 3_000;
@@ -25,6 +30,8 @@ let chattersTimer: ReturnType<typeof setInterval> | null = null;
 let pinnedTimer: ReturnType<typeof setInterval> | null = null;
 let knownChatters = new Map<string, { login: string; name: string }>();
 let chattersInitialized = false;
+/** Consecutive polls that returned no chatters while some were known. */
+let emptyPolls = 0;
 let lastPinnedMessageId: string | null = null;
 let lastPinnedMessage: PinnedMessageSnapshot | null = null;
 /** True only after this session pushed the current pin into the chat feed. */
@@ -93,7 +100,10 @@ export const startChatMonitor = async (broadcasterId: string) => {
   lastPinnedMessage = null;
   pinAnnouncedThisSession = false;
 
+  emptyPolls = 0;
+
   await reloadSettings();
+  await startViewerActivity();
   await pollPinnedMessage();
   await pollChatters();
 
@@ -107,6 +117,7 @@ export const startChatMonitor = async (broadcasterId: string) => {
 };
 
 export const stopChatMonitor = () => {
+  stopViewerActivity();
   if (chattersTimer) {
     clearInterval(chattersTimer);
     chattersTimer = null;
@@ -207,11 +218,7 @@ const pollChatters = async () => {
   }
 
   await reloadSettings();
-  if (!getSettings().showJoinLeave) {
-    chattersInitialized = false;
-    knownChatters = new Map();
-    return;
-  }
+  const showJoinLeave = getSettings().showJoinLeave;
 
   const chatters = await TwitchApi.GetChatters(currentBroadcasterId);
   const next = new Map(
@@ -221,25 +228,38 @@ const pollChatters = async () => {
     ])
   );
 
+  // GetChatters returns an empty list when the request fails, which must not
+  // be taken for everyone leaving at once: trust an empty list on the 2nd poll.
+  if (next.size === 0 && knownChatters.size > 0 && emptyPolls < 1) {
+    emptyPolls++;
+    return;
+  }
+  emptyPolls = 0;
+
+  // Every viewer present at the first poll counts as entered (STR-16).
+  await recordViewerSnapshot(next);
+
   if (!chattersInitialized) {
     knownChatters = next;
     chattersInitialized = true;
     return;
   }
 
-  for (const [userId, user] of next) {
-    if (!knownChatters.has(userId)) {
-      pushChatterJoined(user.name, user.login).catch(error =>
-        console.error(error)
-      );
+  if (showJoinLeave) {
+    for (const [userId, user] of next) {
+      if (!knownChatters.has(userId)) {
+        pushChatterJoined(user.name, user.login).catch(error =>
+          console.error(error)
+        );
+      }
     }
-  }
 
-  for (const [userId, user] of knownChatters) {
-    if (!next.has(userId)) {
-      pushChatterLeft(user.name, user.login).catch(error =>
-        console.error(error)
-      );
+    for (const [userId, user] of knownChatters) {
+      if (!next.has(userId)) {
+        pushChatterLeft(user.name, user.login).catch(error =>
+          console.error(error)
+        );
+      }
     }
   }
 
