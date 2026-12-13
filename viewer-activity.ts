@@ -18,16 +18,16 @@ const ONLINE_STORAGE_KEY = 'viewers_now';
  */
 const ONLINE_MAX_BYTES = 1024 * 1024;
 /** Rough size of one viewer inside the snapshot, used to cut an oversized list. */
-const ONLINE_VIEWER_BYTES = 100;
+const ONLINE_VIEWER_BYTES = 80;
 
 /** Viewer who is in chat at the moment of a snapshot. */
 export type OnlineViewer = {
   /** Twitch user id. */
-  user_id: string;
-  /** Twitch login. */
-  login: string;
-  /** Display name. */
-  name: string;
+  uid: string;
+  /** Twitch login: lowercase account name (`l` = login). */
+  l: string;
+  /** Display name: the nickname as the viewer wrote it, with their own letter case (`n` = name). */
+  n: string;
 };
 
 /** Value of the `viewers_now` key. */
@@ -50,11 +50,11 @@ let onlineWritten = false;
 /** One visit of a viewer to the chat. */
 export type ViewerVisit = {
   /** Twitch user id. */
-  user_id: string;
-  /** Twitch login. */
-  login: string;
-  /** Display name. */
-  name: string;
+  uid: string;
+  /** Twitch login: lowercase account name (`l` = login). */
+  l: string;
+  /** Display name: the nickname as the viewer wrote it, with their own letter case (`n` = name). */
+  n: string;
   /** When the viewer entered the chat (ISO 8601). */
   joined_at: string;
   /** When the viewer left the chat (ISO 8601); null while still present. */
@@ -158,7 +158,7 @@ const writeOnline = async (
     if (viewers.length >= maxViewers) {
       break;
     }
-    viewers.push({ user_id: userId, login: user.login, name: user.name });
+    viewers.push({ uid: userId, l: user.login, n: user.name });
   }
   const snapshot: OnlineSnapshot = {
     at,
@@ -283,9 +283,9 @@ export const recordViewerSnapshot = async (
       continue;
     }
     const visit: ViewerVisit = {
-      user_id: userId,
-      login: user.login,
-      name: user.name,
+      uid: userId,
+      l: user.login,
+      n: user.name,
       joined_at: now,
       left_at: null,
     };
