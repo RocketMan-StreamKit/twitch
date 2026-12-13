@@ -10,6 +10,43 @@ const MAX_BYTES = 3 * 1024 * 1024;
 /** Share of the oldest entries dropped when the server reports `quota_exceeded`. */
 const QUOTA_TRIM_SHARE = 0.2;
 
+/** Server storage key with the viewers who are in chat right now. */
+const ONLINE_STORAGE_KEY = 'viewers_now';
+/**
+ * Max size of the online snapshot in bytes of JSON. Together with `viewers`
+ * (3 MB) it leaves room for `clips` inside the 5 MB addon limit.
+ */
+const ONLINE_MAX_BYTES = 1024 * 1024;
+/** Rough size of one viewer inside the snapshot, used to cut an oversized list. */
+const ONLINE_VIEWER_BYTES = 100;
+
+/** Viewer who is in chat at the moment of a snapshot. */
+export type OnlineViewer = {
+  /** Twitch user id. */
+  user_id: string;
+  /** Twitch login. */
+  login: string;
+  /** Display name. */
+  name: string;
+};
+
+/** Value of the `viewers_now` key. */
+export type OnlineSnapshot = {
+  /** When the chatters list was received from Twitch (ISO 8601). */
+  at: string;
+  /** Real number of viewers in chat, even when `viewers` was cut. */
+  count: number;
+  /** Viewers in chat at `at`. */
+  viewers: OnlineViewer[];
+  /** True when `viewers` holds only a part of `count` because of the size limit. */
+  truncated: boolean;
+  /** True after the addon stopped watching the chat: `viewers` is then empty and not a real chat state. */
+  stopped: boolean;
+};
+
+/** True once a snapshot was written, so a stop knows to mark it as stopped. */
+let onlineWritten = false;
+
 /** One visit of a viewer to the chat. */
 export type ViewerVisit = {
   /** Twitch user id. */
@@ -99,6 +136,46 @@ const flush = async (run: number) => {
 };
 
 /**
+ * Writes who is in chat right now under the `viewers_now` key. Written on
+ * every poll, so `at` also shows that the addon is alive.
+ * @param run Generation of the caller; outdated runs write nothing.
+ * @param chatters Current chatters keyed by Twitch user id.
+ * @param at When the chatters list was received (ISO 8601).
+ * @example
+ * await writeOnline(generation, new Map([['1', { login: 'a', name: 'A' }]]), new Date().toISOString());
+ */
+const writeOnline = async (
+  run: number,
+  chatters: Map<string, { login: string; name: string }>,
+  at: string
+) => {
+  if (run !== generation) {
+    return;
+  }
+  const maxViewers = Math.floor(ONLINE_MAX_BYTES / ONLINE_VIEWER_BYTES);
+  const viewers: OnlineViewer[] = [];
+  for (const [userId, user] of chatters) {
+    if (viewers.length >= maxViewers) {
+      break;
+    }
+    viewers.push({ user_id: userId, login: user.login, name: user.name });
+  }
+  const snapshot: OnlineSnapshot = {
+    at,
+    count: chatters.size,
+    viewers,
+    truncated: viewers.length < chatters.size,
+    stopped: false,
+  };
+  const result = await serverStorage.set(ONLINE_STORAGE_KEY, snapshot);
+  if (!result.success) {
+    console.warn('Twitch viewers: online snapshot write failed:', result.error);
+    return;
+  }
+  onlineWritten = true;
+};
+
+/**
  * Loads the stored list and closes visits left open by a previous session.
  * @example
  * await startViewerActivity();
@@ -138,7 +215,9 @@ export const startViewerActivity = async () => {
  */
 export const stopViewerActivity = () => {
   generation++;
-  if (visits.length === 0 && open.size === 0) {
+  const hadOnline = onlineWritten;
+  onlineWritten = false;
+  if (visits.length === 0 && open.size === 0 && !hadOnline) {
     return;
   }
   const now = new Date().toISOString();
@@ -147,18 +226,33 @@ export const stopViewerActivity = () => {
     dirty = true;
   }
   open = new Map();
-  if (!dirty) {
-    return;
+  if (dirty) {
+    // A restart resets the module state at once, so write a snapshot.
+    const snapshot = visits;
+    dirty = false;
+    void enqueue(async () => {
+      const result = await serverStorage.set(STORAGE_KEY, snapshot);
+      if (!result.success) {
+        console.warn('Twitch viewers: final write failed:', result.error);
+      }
+    });
   }
-  // A restart resets the module state at once, so write a snapshot.
-  const snapshot = visits;
-  dirty = false;
-  void enqueue(async () => {
-    const result = await serverStorage.set(STORAGE_KEY, snapshot);
-    if (!result.success) {
-      console.warn('Twitch viewers: final write failed:', result.error);
-    }
-  });
+  if (hadOnline) {
+    // Nobody watches the chat any more, so the old list must not look current.
+    const stopped: OnlineSnapshot = {
+      at: now,
+      count: 0,
+      viewers: [],
+      truncated: false,
+      stopped: true,
+    };
+    void enqueue(async () => {
+      const result = await serverStorage.set(ONLINE_STORAGE_KEY, stopped);
+      if (!result.success) {
+        console.warn('Twitch viewers: stop snapshot failed:', result.error);
+      }
+    });
+  }
 };
 
 /**
@@ -205,6 +299,7 @@ export const recordViewerSnapshot = async (
 
   try {
     await enqueue(() => flush(run));
+    await enqueue(() => writeOnline(run, chatters, now));
   } catch (error) {
     console.warn('Twitch viewers sync failed:', error);
   }
