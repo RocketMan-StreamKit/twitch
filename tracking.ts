@@ -14,6 +14,7 @@ import { syncMissingChannelPointRewards } from './reward-sync';
 import { syncOnlineRewards } from './reward-lifecycle';
 import { reloadSettings } from './settings';
 import { notifyConnectionStatus } from './status-notify';
+import { startVipSync, stopVipSync } from './vip-sync';
 import {
   refreshViewerCount,
   reportViewerOffline,
@@ -81,6 +82,7 @@ export const startTwitchTracking = async () => {
     await startChatMonitor(user.id);
     await refreshViewerCount(user.id);
     startClipSync(user.id);
+    startVipSync(user.id);
 
     void syncMissingChannelPointRewards()
       .then(() => syncOnlineRewards())
@@ -130,6 +132,7 @@ export const stopTwitchTracking = (options?: { notify?: boolean }) => {
   void dashboard.offRecord();
   resetAutoClipState();
   stopClipSync();
+  stopVipSync();
   resetAutoShoutoutState();
   resetAutoFollowModeState();
   stopChatMonitor();

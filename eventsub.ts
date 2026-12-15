@@ -16,6 +16,7 @@ import {
   schedulePinnedMessageRefresh,
 } from './chat-monitor';
 import { EVENTSUB_WS_URL } from './constants';
+import { recordSubscriptionTenure } from './vip-sync';
 import {
   pushAutomaticRewardRedemption,
   pushBits,
@@ -269,6 +270,9 @@ export class TwitchEventSubClient {
             typeof event.cumulative_months === 'number'
               ? event.cumulative_months
               : 0;
+          if (!event.is_gift) {
+            recordSubscriptionTenure(event.user_login, cumulativeMonths);
+          }
           handleSubscribeNotification(
             event,
             event.tier,
@@ -300,6 +304,7 @@ export class TwitchEventSubClient {
             typeof event.cumulative_months === 'number'
               ? event.cumulative_months
               : 0;
+          recordSubscriptionTenure(event.user_login, months);
           handleSubRenewalNotification(event, months, text, event.tier).catch(
             error => console.error(error)
           );
@@ -452,6 +457,28 @@ export class TwitchEventSubClient {
                     : undefined,
                 announcement_color: announcementColor,
               });
+            }
+
+            const resub =
+              noticeType === 'resub' || noticeType === 'shared_chat_resub'
+                ? (event[noticeType] as
+                    | {
+                        cumulative_months?: number;
+                        is_gift?: boolean;
+                        is_prime?: boolean;
+                      }
+                    | undefined)
+                : undefined;
+            if (
+              resub &&
+              !resub.is_gift &&
+              !resub.is_prime &&
+              typeof resub.cumulative_months === 'number'
+            ) {
+              recordSubscriptionTenure(
+                event.chatter_user_login,
+                resub.cumulative_months
+              );
             }
 
             return handleChatNotificationEvent(event);

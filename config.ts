@@ -928,6 +928,188 @@ const buildConfigFields = (
     ],
   };
 
+  const vipSyncFields: AddonConfigSchema = [
+    {
+      key: 'vip_sync_enabled',
+      type: 'boolean',
+      default: false,
+      editor: {
+        label: {
+          en: 'Sync VIP automatically',
+          ru: 'Автоматически синхронизировать VIP',
+          uk: 'Автоматично синхронізувати VIP',
+        },
+        description: {
+          en: 'Periodically grants VIP to eligible subscribers and users from the manual list. Requires the channel:manage:vips scope (you will be asked to re-authorize).',
+          ru: 'Периодически выдаёт VIP подходящим подписчикам и пользователям из ручного списка. Нужен scope channel:manage:vips (будет предложена повторная авторизация).',
+          uk: 'Періодично видає VIP відповідним підписникам та користувачам із ручного списку. Потрібен scope channel:manage:vips (буде запропоновано повторну авторизацію).',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_interval_minutes',
+      type: 'number',
+      default: 60,
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        validation: { min: 5 },
+        label: {
+          en: 'Sync interval (minutes)',
+          ru: 'Интервал синхронизации (минуты)',
+          uk: 'Інтервал синхронізації (хвилини)',
+        },
+        description: {
+          en: 'How often the VIP list is checked (minimum 5)',
+          ru: 'Как часто проверяется список VIP (минимум 5)',
+          uk: 'Як часто перевіряється список VIP (мінімум 5)',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_min_paid_months',
+      type: 'number',
+      default: 3,
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        validation: { min: 0, max: 240 },
+        label: {
+          en: 'Paid months required for VIP',
+          ru: 'Платных месяцев для получения VIP',
+          uk: 'Платних місяців для отримання VIP',
+        },
+        description: {
+          en: 'Subscribers get VIP when their subscription length reaches this value (0 = every subscriber). Length is the highest of: EventSub months, months since the addon first saw the paid sub, and manual overrides.',
+          ru: 'Подписчик получает VIP, когда стаж подписки достигает этого значения (0 = все подписчики). Стаж — максимум из: месяцев EventSub, месяцев с момента, когда аддон впервые увидел платную подписку, и ручных поправок.',
+          uk: 'Підписник отримує VIP, коли стаж підписки досягає цього значення (0 = усі підписники). Стаж — максимум із: місяців EventSub, місяців із моменту, коли аддон уперше побачив платну підписку, і ручних поправок.',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_include_gifted',
+      type: 'boolean',
+      default: false,
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Count gifted subscriptions',
+          ru: 'Учитывать подарочные подписки',
+          uk: 'Враховувати подаровані підписки',
+        },
+        description: {
+          en: 'By default only paid (non-gifted) subscriptions are counted',
+          ru: 'По умолчанию учитываются только платные (не подарочные) подписки',
+          uk: 'За замовчуванням враховуються лише платні (не подаровані) підписки',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_manual_list',
+      type: 'textarea',
+      default: '',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Always-VIP list (optional)',
+          ru: 'Список «всегда VIP» (необязательно)',
+          uk: 'Список «завжди VIP» (необов’язково)',
+        },
+        description: {
+          en: 'Usernames or numeric user ids that always get VIP regardless of subscription. Separate with new lines, commas or spaces.',
+          ru: 'Логины или числовые id пользователей, которые всегда получают VIP независимо от подписки. Разделяйте переносами строк, запятыми или пробелами.',
+          uk: 'Логіни або числові id користувачів, які завжди отримують VIP незалежно від підписки. Розділяйте переносами рядків, комами або пробілами.',
+        },
+        placeholder: { en: 'username1\nusername2\n123456789' },
+      },
+    },
+    {
+      key: 'vip_sync_known_months',
+      type: 'textarea',
+      default: '',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Manual tenure overrides (optional)',
+          ru: 'Ручные поправки стажа (необязательно)',
+          uk: 'Ручні поправки стажу (необов’язково)',
+        },
+        description: {
+          en: 'One entry per line: login=months (or user id=months). Credits at least that many paid months to the subscriber.',
+          ru: 'По одной записи в строке: логин=месяцы (или id=месяцы). Засчитывает подписчику не меньше указанного числа платных месяцев.',
+          uk: 'По одному запису в рядку: логін=місяці (або id=місяці). Зараховує підписнику щонайменше вказану кількість платних місяців.',
+        },
+        placeholder: { en: 'username=6' },
+      },
+    },
+    {
+      key: 'vip_sync_remove_unlisted',
+      type: 'boolean',
+      default: false,
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Remove VIP from everyone else',
+          ru: 'Снимать VIP у остальных',
+          uk: 'Знімати VIP в інших',
+        },
+        description: {
+          en: 'Danger: VIPs that match no rule (including ones you granted manually on Twitch) are removed on every sync',
+          ru: 'Осторожно: VIP, не подходящие ни под одно правило (включая выданные вручную на Twitch), снимаются при каждой синхронизации',
+          uk: 'Обережно: VIP, що не підпадають під жодне правило (зокрема видані вручну на Twitch), знімаються під час кожної синхронізації',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_request_delay_ms',
+      type: 'number',
+      default: 1050,
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        validation: { min: 300 },
+        label: {
+          en: 'Pause between VIP changes (ms)',
+          ru: 'Пауза между изменениями VIP (мс)',
+          uk: 'Пауза між змінами VIP (мс)',
+        },
+        description: {
+          en: 'Delay between Twitch add/remove calls to stay under rate limits (minimum 300)',
+          ru: 'Задержка между вызовами Twitch на выдачу/снятие VIP, чтобы не упереться в лимиты (минимум 300)',
+          uk: 'Затримка між викликами Twitch на видачу/зняття VIP, щоб не впертися в ліміти (мінімум 300)',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_run',
+      type: 'button',
+      event: 'twitchVipSyncRun',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Sync VIP now',
+          ru: 'Синхронизировать VIP сейчас',
+          uk: 'Синхронізувати VIP зараз',
+        },
+      },
+    },
+  ];
+
+  const vipSyncSettingsPage: AddonConfigField = {
+    key: 'vip_sync_settings',
+    type: 'page',
+    editor: {
+      label: {
+        en: 'VIP sync',
+        ru: 'Синхронизация VIP',
+        uk: 'Синхронізація VIP',
+      },
+      description: {
+        en: 'Automatically grant VIP to long-time paid subscribers and to users from your own list',
+        ru: 'Автоматическая выдача VIP давним платным подписчикам и пользователям из вашего списка',
+        uk: 'Автоматична видача VIP давнім платним підписникам та користувачам зі списку',
+      },
+    },
+    items: vipSyncFields,
+  };
+
   const mainAccountFields: AddonConfigSchema = [
     authUrlField('auth_url', {
       en: 'Main account authorization link',
@@ -1114,6 +1296,7 @@ const buildConfigFields = (
     access_token
       ? automationSettingsPage
       : withoutEditor(automationSettingsPage),
+    access_token ? vipSyncSettingsPage : withoutEditor(vipSyncSettingsPage),
   ];
 };
 

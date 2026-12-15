@@ -107,6 +107,34 @@ export type TwitchHelixClip = {
   vod_offset: number | null;
 };
 
+/** Subscriber row from Helix `GET /subscriptions`. */
+export type TwitchSubscriber = {
+  /** Subscriber Twitch user id. */
+  user_id: string;
+  /** Subscriber login (lowercase). */
+  user_login: string;
+  /** True when the subscription was gifted to the user. */
+  is_gift: boolean;
+  /** Subscription tier: `1000`, `2000` or `3000`. */
+  tier: string;
+};
+
+/** VIP row from Helix `GET /channels/vips`. */
+export type TwitchVip = {
+  /** VIP Twitch user id. */
+  user_id: string;
+  /** VIP login (lowercase). */
+  user_login: string;
+};
+
+/** Minimal Twitch user identity from Helix `GET /users`. */
+export type TwitchUserIdentity = {
+  /** Twitch user id. */
+  id: string;
+  /** Twitch login (lowercase). */
+  login: string;
+};
+
 export const TwitchApi = new (class {
   accessToken: string | null = null;
   botAccessToken: string | null = null;
@@ -1686,5 +1714,220 @@ export const TwitchApi = new (class {
 
       cursor = parsed.pagination?.cursor;
     } while (cursor);
+  }
+
+  /**
+   * Reads every subscriber of the channel (all pages).
+   * @param broadcasterId Channel owner user id (token user).
+   * @returns Subscribers, or `null` when any page failed (callers must not act on partial data).
+   * @example
+   * const subs = await TwitchApi.GetSubscribers('123'); // [{ user_id: '1', user_login: 'alice', is_gift: false, tier: '1000' }]
+   */
+  async GetSubscribers(
+    broadcasterId: string
+  ): Promise<TwitchSubscriber[] | null> {
+    if (!this.accessToken || !broadcasterId) {
+      return null;
+    }
+
+    const subscribers: TwitchSubscriber[] = [];
+    let cursor: string | undefined;
+    try {
+      do {
+        const query = new URLSearchParams({
+          broadcaster_id: broadcasterId,
+          first: '100',
+        });
+        if (cursor) {
+          query.set('after', cursor);
+        }
+        const response = await network.request.get(
+          `https://api.twitch.tv/helix/subscriptions?${query}`,
+          this.authHeaders()
+        );
+        const parsed = this.parseHelixBody<{
+          data?: {
+            user_id?: string;
+            user_login?: string;
+            is_gift?: boolean;
+            tier?: string;
+          }[];
+          pagination?: { cursor?: string };
+        }>(response, 'Failed to fetch subscribers');
+        if (!parsed.ok) {
+          console.warn(parsed.message);
+          return null;
+        }
+        for (const item of parsed.body.data ?? []) {
+          if (item?.user_id && item?.user_login) {
+            subscribers.push({
+              user_id: item.user_id,
+              user_login: item.user_login.toLowerCase(),
+              is_gift: item.is_gift === true,
+              tier: item.tier ?? '1000',
+            });
+          }
+        }
+        cursor = parsed.body.pagination?.cursor;
+      } while (cursor);
+      return subscribers;
+    } catch (error) {
+      console.error('Failed to fetch subscribers:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Reads every VIP of the channel (all pages).
+   * @param broadcasterId Channel owner user id (token user).
+   * @returns VIPs, or `null` when any page failed (callers must not remove VIPs on partial data).
+   * @example
+   * const vips = await TwitchApi.GetVips('123'); // [{ user_id: '2', user_login: 'bob' }]
+   */
+  async GetVips(broadcasterId: string): Promise<TwitchVip[] | null> {
+    if (!this.accessToken || !broadcasterId) {
+      return null;
+    }
+
+    const vips: TwitchVip[] = [];
+    let cursor: string | undefined;
+    try {
+      do {
+        const query = new URLSearchParams({
+          broadcaster_id: broadcasterId,
+          first: '100',
+        });
+        if (cursor) {
+          query.set('after', cursor);
+        }
+        const response = await network.request.get(
+          `https://api.twitch.tv/helix/channels/vips?${query}`,
+          this.authHeaders()
+        );
+        const parsed = this.parseHelixBody<{
+          data?: { user_id?: string; user_login?: string }[];
+          pagination?: { cursor?: string };
+        }>(response, 'Failed to fetch VIPs');
+        if (!parsed.ok) {
+          console.warn(parsed.message);
+          return null;
+        }
+        for (const item of parsed.body.data ?? []) {
+          if (item?.user_id && item?.user_login) {
+            vips.push({
+              user_id: item.user_id,
+              user_login: item.user_login.toLowerCase(),
+            });
+          }
+        }
+        cursor = parsed.body.pagination?.cursor;
+      } while (cursor);
+      return vips;
+    } catch (error) {
+      console.error('Failed to fetch VIPs:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Resolves Twitch users by logins and/or ids (batched by 100).
+   * @param query Logins and ids to look up; unknown ones are absent from the result.
+   * @example
+   * const users = await TwitchApi.GetUsers({ logins: ['alice'], ids: ['42'] });
+   */
+  async GetUsers(query: {
+    logins?: string[];
+    ids?: string[];
+  }): Promise<TwitchUserIdentity[]> {
+    if (!this.accessToken) {
+      return [];
+    }
+
+    const found = new Map<string, TwitchUserIdentity>();
+    const lookups: [string, string][] = [
+      ...(query.logins ?? []).map((v): [string, string] => ['login', v]),
+      ...(query.ids ?? []).map((v): [string, string] => ['id', v]),
+    ];
+
+    for (let offset = 0; offset < lookups.length; offset += 100) {
+      const params = new URLSearchParams();
+      for (const [key, value] of lookups.slice(offset, offset + 100)) {
+        params.append(key, value);
+      }
+      try {
+        const response = await network.request.get(
+          `https://api.twitch.tv/helix/users?${params}`,
+          this.authHeaders()
+        );
+        const parsed = this.parseHelixBody<{
+          data?: { id?: string; login?: string }[];
+        }>(response, 'Failed to resolve Twitch users');
+        if (!parsed.ok) {
+          console.warn(parsed.message);
+          continue;
+        }
+        for (const item of parsed.body.data ?? []) {
+          if (item?.id && item?.login) {
+            found.set(item.id, {
+              id: item.id,
+              login: item.login.toLowerCase(),
+            });
+          }
+        }
+      } catch (error) {
+        console.error('Failed to resolve Twitch users:', error);
+      }
+    }
+
+    return [...found.values()];
+  }
+
+  /**
+   * Grants or revokes VIP status (needs `channel:manage:vips`).
+   * @param action `add` grants VIP, `remove` revokes it.
+   * @param broadcasterId Channel owner user id (token user).
+   * @param userId Target user id.
+   * @example
+   * await TwitchApi.SetVip('add', '123', '456'); // { success: true }
+   */
+  async SetVip(
+    action: 'add' | 'remove',
+    broadcasterId: string,
+    userId: string
+  ): Promise<{ success: boolean; message?: string }> {
+    if (!this.accessToken) {
+      return { success: false, message: 'Twitch is not authorized' };
+    }
+
+    const query = new URLSearchParams({
+      broadcaster_id: broadcasterId,
+      user_id: userId,
+    });
+    const url = `https://api.twitch.tv/helix/channels/vips?${query}`;
+
+    try {
+      const response =
+        action === 'add'
+          ? await network.request.post(url, {}, this.authHeaders())
+          : await network.request.delete(url, this.authHeaders());
+      if (!response?.trim()) {
+        return { success: true };
+      }
+      const parsed = this.parseHelixBody<Record<string, unknown>>(
+        response,
+        'Failed to change Twitch VIP'
+      );
+      return parsed.ok
+        ? { success: true }
+        : { success: false, message: parsed.message };
+    } catch (error) {
+      return {
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to change Twitch VIP',
+      };
+    }
   }
 })();

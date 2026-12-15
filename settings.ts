@@ -61,6 +61,22 @@ export type TwitchAddonSettings = {
    * `{minutes}`.
    */
   autoLiftFollowModeNotifyText: string;
+  /** When true, the addon keeps the channel VIP list in sync with the rules below. */
+  vipSyncEnabled: boolean;
+  /** Minutes between automatic VIP syncs (minimum 5). */
+  vipSyncIntervalMinutes: number;
+  /** Paid months a subscriber needs to receive VIP (0 = every subscriber). */
+  vipSyncMinPaidMonths: number;
+  /** When true, gifted subscriptions count as paid subscriptions. */
+  vipSyncIncludeGifted: boolean;
+  /** When true, VIPs that match no rule are removed from the channel. */
+  vipSyncRemoveUnlisted: boolean;
+  /** Raw text with logins / user ids that are always VIP (separated by new lines, commas or spaces). */
+  vipSyncManualList: string;
+  /** Raw text with manual tenure overrides, one `login=months` pair per line. */
+  vipSyncKnownMonths: string;
+  /** Pause between Helix add/remove VIP calls in milliseconds (minimum 300). */
+  vipSyncRequestDelayMs: number;
 };
 
 const REWARD_LIFECYCLE_ACTIONS: readonly RewardLifecycleAction[] = [
@@ -100,6 +116,14 @@ const DEFAULTS: TwitchAddonSettings = {
   autoLiftFollowModeMinutes: 10,
   autoLiftFollowModeNotifyChat: true,
   autoLiftFollowModeNotifyText: '',
+  vipSyncEnabled: false,
+  vipSyncIntervalMinutes: 60,
+  vipSyncMinPaidMonths: 3,
+  vipSyncIncludeGifted: false,
+  vipSyncRemoveUnlisted: false,
+  vipSyncManualList: '',
+  vipSyncKnownMonths: '',
+  vipSyncRequestDelayMs: 1050,
 };
 
 /**
@@ -268,6 +292,32 @@ export const reloadSettings = async (): Promise<TwitchAddonSettings> => {
     autoLiftFollowModeNotifyChat: params.auto_lift_follow_mode_notify !== false,
     autoLiftFollowModeNotifyText: readNotifyText(
       params.auto_lift_follow_mode_message
+    ),
+    vipSyncEnabled: params.vip_sync_enabled === true,
+    vipSyncIntervalMinutes: Math.max(
+      5,
+      readPositiveInt(
+        params.vip_sync_interval_minutes,
+        DEFAULTS.vipSyncIntervalMinutes
+      )
+    ),
+    vipSyncMinPaidMonths: Math.min(
+      240,
+      readNonNegativeInt(
+        params.vip_sync_min_paid_months,
+        DEFAULTS.vipSyncMinPaidMonths
+      )
+    ),
+    vipSyncIncludeGifted: params.vip_sync_include_gifted === true,
+    vipSyncRemoveUnlisted: params.vip_sync_remove_unlisted === true,
+    vipSyncManualList: readNotifyText(params.vip_sync_manual_list),
+    vipSyncKnownMonths: readNotifyText(params.vip_sync_known_months),
+    vipSyncRequestDelayMs: Math.max(
+      300,
+      readNonNegativeInt(
+        params.vip_sync_request_delay_ms,
+        DEFAULTS.vipSyncRequestDelayMs
+      )
     ),
   };
   return cached;
