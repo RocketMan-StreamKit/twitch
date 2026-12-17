@@ -15,11 +15,15 @@ import {
   setGrantedScopes,
   setHadAuthorization,
 } from './scopes';
+import { STATUS_REASONS } from './status-reason';
 import { startTwitchTracking, stopTwitchTracking } from './tracking';
 import {
   listManagedRewardsForSettings,
   type ManagedRewardListItem,
 } from './reward-lifecycle';
+
+/** True after a failed authorization, so the follow-up config regeneration keeps the error reason. */
+let keepAuthErrorStatus = false;
 
 /**
  * Clears stored Twitch tokens and stops tracking after restoring chat settings.
@@ -28,7 +32,9 @@ import {
  */
 const clearTwitchAuth = async () => {
   await restoreFollowModeIfLifted();
-  stopTwitchTracking();
+  stopTwitchTracking({ keepStatus: true });
+  status.Update({ current: 'error', message: STATUS_REASONS.authInvalid });
+  keepAuthErrorStatus = true;
   await patchParams({ access_token: '', auth_client: 'main' });
   TwitchApi.accessToken = null;
   TwitchApi.authClient = 'main';
@@ -1448,7 +1454,7 @@ let authRetryTimer: ReturnType<typeof setTimeout> | null = null;
  * scheduleAuthRetry();
  */
 const scheduleAuthRetry = () => {
-  status.Update({ current: 'offline' });
+  status.Update({ current: 'offline', message: STATUS_REASONS.unreachable });
   authRetryTimer = setTimeout(() => {
     authRetryTimer = null;
     RegenerateConfig();
@@ -1542,7 +1548,8 @@ export const RegenerateConfig = () => {
       return;
     }
 
-    stopTwitchTracking();
+    stopTwitchTracking({ keepStatus: keepAuthErrorStatus });
+    keepAuthErrorStatus = false;
     await applyConfigFields(
       access_token,
       undefined,

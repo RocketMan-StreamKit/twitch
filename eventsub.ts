@@ -16,6 +16,7 @@ import {
   schedulePinnedMessageRefresh,
 } from './chat-monitor';
 import { EVENTSUB_WS_URL } from './constants';
+import { STATUS_REASONS, type StatusReason } from './status-reason';
 import { recordSubscriptionTenure } from './vip-sync';
 import {
   pushAutomaticRewardRedemption,
@@ -128,7 +129,7 @@ export class TwitchEventSubClient {
       ws.On('message', (raw: string) => this.onMessage(raw, ws));
       ws.On('close', () => {
         if (!this.destroyed && this.connection === ws) {
-          this.scheduleReconnect();
+          this.scheduleReconnect(5000, STATUS_REASONS.eventSubLost);
         }
       });
       ws.On('error', (error: Error) => {
@@ -136,7 +137,7 @@ export class TwitchEventSubClient {
       });
     } catch (error) {
       console.error('EventSub connect failed:', error);
-      this.scheduleReconnect();
+      this.scheduleReconnect(5000, STATUS_REASONS.eventSubLost);
     }
   }
 
@@ -168,10 +169,7 @@ export class TwitchEventSubClient {
         this.broadcaster.id
       ).catch(error => console.error(error));
 
-      status.Update({
-        current: 'online',
-        message: { en: 'Twitch' },
-      });
+      status.Update({ current: 'online', message: undefined });
       notifyConnectionStatus('online');
       return;
     }
@@ -647,7 +645,7 @@ export class TwitchEventSubClient {
         console.warn('EventSub keepalive timeout, reconnecting');
         this.destroyConnection(this.connection);
         this.connection = null;
-        this.scheduleReconnect(0);
+        this.scheduleReconnect(0, STATUS_REASONS.eventSubTimeout);
       }
     }, ms);
   }
@@ -659,11 +657,17 @@ export class TwitchEventSubClient {
     }
   }
 
-  private scheduleReconnect(delayMs = 5000) {
+  /**
+   * Schedules an EventSub reconnect and shows the reason in the status bar hover.
+   * @param delayMs Delay before reconnecting, ms.
+   * @param reason Localized reason without secrets.
+   * @example this.scheduleReconnect(5000, STATUS_REASONS.eventSubLost);
+   */
+  private scheduleReconnect(delayMs = 5000, reason?: StatusReason) {
     if (this.destroyed || this.reconnectTimer) {
       return;
     }
-    status.Update({ current: 'connecting' });
+    status.Update({ current: 'connecting', message: reason });
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.destroyed) {

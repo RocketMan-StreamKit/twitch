@@ -14,6 +14,7 @@ import { syncMissingChannelPointRewards } from './reward-sync';
 import { syncOnlineRewards } from './reward-lifecycle';
 import { reloadSettings } from './settings';
 import { notifyConnectionStatus } from './status-notify';
+import { STATUS_REASONS } from './status-reason';
 import { startVipSync, stopVipSync } from './vip-sync';
 import {
   refreshViewerCount,
@@ -41,12 +42,15 @@ export const startTwitchTracking = async () => {
   starting = true;
   stopTwitchTracking();
 
-  status.Update({ current: 'connecting' });
+  status.Update({ current: 'connecting', message: undefined });
 
   try {
     const user = await TwitchApi.GetMe();
     if (!user || !TwitchApi.accessToken) {
-      status.Update({ current: 'offline' });
+      status.Update({
+        current: 'offline',
+        message: STATUS_REASONS.profileFailed,
+      });
       notifyConnectionStatus('offline');
       reportViewerOffline();
       return;
@@ -119,15 +123,25 @@ export const startTwitchTracking = async () => {
     });
   } catch (error) {
     console.error('Twitch tracking failed to start:', error);
-    status.Update({ current: 'error' });
     notifyConnectionStatus('error');
-    stopTwitchTracking({ notify: false });
+    stopTwitchTracking({ notify: false, keepStatus: true });
+    status.Update({ current: 'error', message: STATUS_REASONS.startFailed });
   } finally {
     starting = false;
   }
 };
 
-export const stopTwitchTracking = (options?: { notify?: boolean }) => {
+/**
+ * Stops Twitch tracking and releases all timers and connections.
+ * @param options.notify Set `false` to skip the "disconnected" notification.
+ * @param options.keepStatus Set `true` to keep the status already set by the caller (e.g. error with a reason).
+ * @example
+ * stopTwitchTracking({ notify: false, keepStatus: true });
+ */
+export const stopTwitchTracking = (options?: {
+  notify?: boolean;
+  keepStatus?: boolean;
+}) => {
   void dashboard.offChatSend();
   void dashboard.offRecord();
   resetAutoClipState();
@@ -149,7 +163,9 @@ export const stopTwitchTracking = (options?: { notify?: boolean }) => {
     clearInterval(emotesRefreshTimer);
     emotesRefreshTimer = null;
   }
-  status.Update({ current: 'offline' });
+  if (!options?.keepStatus) {
+    status.Update({ current: 'offline', message: undefined });
+  }
   reportViewerOffline();
   if (options?.notify !== false) {
     notifyConnectionStatus('offline');
