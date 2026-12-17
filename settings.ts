@@ -77,6 +77,14 @@ export type TwitchAddonSettings = {
   vipSyncKnownMonths: string;
   /** Pause between Helix add/remove VIP calls in milliseconds (minimum 300). */
   vipSyncRequestDelayMs: number;
+  /** Chat template sent when VIP is granted (`{login}`, `{months}`, `{min_months}`); empty = silent. */
+  vipSyncGrantMessage: string;
+  /** Chat template sent when VIP is revoked (`{login}`); empty = silent. */
+  vipSyncRevokeMessage: string;
+  /** Chat command (first word, case-insensitive) that explains the VIP system; empty = disabled. */
+  vipSyncCommand: string;
+  /** Reply template for the command (`{months}`, `{users}`, `{interval}`); empty = localized default. */
+  vipSyncCommandReply: string;
 };
 
 const REWARD_LIFECYCLE_ACTIONS: readonly RewardLifecycleAction[] = [
@@ -124,6 +132,10 @@ const DEFAULTS: TwitchAddonSettings = {
   vipSyncManualList: '',
   vipSyncKnownMonths: '',
   vipSyncRequestDelayMs: 1050,
+  vipSyncGrantMessage: '',
+  vipSyncRevokeMessage: '',
+  vipSyncCommand: '!vip',
+  vipSyncCommandReply: '',
 };
 
 /**
@@ -319,6 +331,13 @@ export const reloadSettings = async (): Promise<TwitchAddonSettings> => {
         DEFAULTS.vipSyncRequestDelayMs
       )
     ),
+    vipSyncGrantMessage: readNotifyText(params.vip_sync_grant_message),
+    vipSyncRevokeMessage: readNotifyText(params.vip_sync_revoke_message),
+    vipSyncCommand:
+      typeof params.vip_sync_command === 'string'
+        ? params.vip_sync_command.trim()
+        : DEFAULTS.vipSyncCommand,
+    vipSyncCommandReply: readNotifyText(params.vip_sync_command_reply),
   };
   return cached;
 };

@@ -1,4 +1,8 @@
 import { TwitchApi } from './api';
+import {
+  resolveAddonChatSender,
+  sendChatMessageWithCredentials,
+} from './chat-sender';
 import { getMissingScopes, registerScopeRequest } from './scopes';
 import {
   getSettings,
@@ -15,6 +19,19 @@ const SCHEDULER_TICK_MS = 60 * 1000;
 /** Delay before persisting tenure changes (batches bursts of sub events). */
 const SAVE_DEBOUNCE_MS = 2000;
 
+/** Helix drops chat messages longer than this. */
+const CHAT_MESSAGE_MAX_LENGTH = 500;
+
+/** Minimum pause between two replies to the info command (anti-spam). */
+const COMMAND_COOLDOWN_MS = 15 * 1000;
+
+/** Default info-command replies used when the setting is empty. */
+const DEFAULT_COMMAND_REPLY = {
+  en: 'Get VIP for free by keeping a paid subscription for {months}+ months. VIP is checked every {interval} min; currently {users} users have it.',
+  ru: 'VIP выдаётся автоматически при платной подписке от {months} мес. Проверка раз в {interval} мин; сейчас VIP у {users} зрителей.',
+  uk: 'VIP видається автоматично при платній підписці від {months} міс. Перевірка раз на {interval} хв; зараз VIP у {users} глядачів.',
+} as const;
+
 /** Tenure learned from EventSub, keyed by lowercase login. */
 type TenureCache = Record<string, { months: number; updatedAt: string }>;
 
@@ -29,6 +46,8 @@ type VipSyncStorage = {
   ledger?: PaidLedger;
   /** Unix ms of the last finished sync. */
   lastRunAt?: number;
+  /** Users that should be VIP according to the rules at the last finished sync. */
+  desiredCount?: number;
 };
 
 type StorageRoot = { vipSync?: VipSyncStorage };
@@ -55,6 +74,9 @@ let running = false;
 let stopRequested = false;
 let scopeRequested = false;
 let activeBroadcasterId: string | null = null;
+let lastCommandAt = 0;
+/** Credited paid months per user id from the current/last run (for chat templates). */
+let creditedMonths = new Map<string, number>();
 
 /**
  * Reads the persisted VIP sync state, filling the in-memory caches on first use.
@@ -73,10 +95,11 @@ const loadState = (): { tenure: TenureCache; ledger: PaidLedger } => {
 /**
  * Writes the in-memory caches (and the optional last-run time) into private storage.
  * @param lastRunAt Unix ms of a finished sync, when it should be recorded.
+ * @param desiredCount Users that should be VIP at that sync, when known.
  * @example
- * persistState(Date.now());
+ * persistState(Date.now(), 12);
  */
-const persistState = (lastRunAt?: number): void => {
+const persistState = (lastRunAt?: number, desiredCount?: number): void => {
   const { tenure, ledger: paid } = loadState();
   const root = storage.Read<StorageRoot>() ?? {};
   storage.Write<StorageRoot>({
@@ -85,6 +108,7 @@ const persistState = (lastRunAt?: number): void => {
       tenure,
       ledger: paid,
       lastRunAt: lastRunAt ?? root.vipSync?.lastRunAt,
+      desiredCount: desiredCount ?? root.vipSync?.desiredCount,
     },
   });
 };
@@ -225,6 +249,7 @@ const buildDesiredVips = async (
 
   const known = parseKnownMonths(settings.vipSyncKnownMonths);
   const desired = new Map<string, string>();
+  creditedMonths = new Map();
 
   for (const sub of eligibleSubs) {
     const fromEvent = tenure[sub.user_login]?.months ?? 0;
@@ -234,6 +259,7 @@ const buildDesiredVips = async (
     const credited = Math.max(fromEvent, fromLedger, fromKnown);
     if (credited >= settings.vipSyncMinPaidMonths) {
       desired.set(sub.user_id, sub.user_login);
+      creditedMonths.set(sub.user_id, credited);
     }
   }
 
@@ -257,6 +283,82 @@ const buildDesiredVips = async (
   }
 
   return desired;
+};
+
+/**
+ * Replaces `{token}` placeholders in a template; unknown tokens stay unchanged.
+ * @param template Chat template from settings.
+ * @param vars Values by lowercase token name.
+ * @example
+ * applyTemplate('VIP for @{login}', { login: 'alice' }); // 'VIP for @alice'
+ */
+const applyTemplate = (
+  template: string,
+  vars: Record<string, string>
+): string =>
+  template.replace(/\{([a-z_]+)\}/gi, (match, key: string) => {
+    const value = vars[key.toLowerCase()];
+    return typeof value === 'string' ? value : match;
+  });
+
+/**
+ * Sends a chat message as the bot (or the main account); logs instead of throwing.
+ * @param message Final message text (trimmed to the Twitch limit).
+ * @param broadcasterId Channel owner user id.
+ * @example
+ * await sendVipChat('VIP granted to @alice', '123');
+ */
+const sendVipChat = async (
+  message: string,
+  broadcasterId: string
+): Promise<void> => {
+  const text = message.trim().slice(0, CHAT_MESSAGE_MAX_LENGTH);
+  if (!text) {
+    return;
+  }
+  const credentials = await resolveAddonChatSender();
+  if (
+    !credentials ||
+    !(await sendChatMessageWithCredentials(text, credentials, broadcasterId))
+  ) {
+    console.warn('[Twitch VIP sync] chat message was not sent');
+  }
+};
+
+/**
+ * Answers the configured info command with the AutoVIP rules.
+ * Ignored when VIP sync or the command is disabled, or during the cooldown.
+ * @param content Normalized chat message text.
+ * @example
+ * await handleVipChatCommand('!vip'); // posts the info reply to chat
+ */
+export const handleVipChatCommand = async (content: string): Promise<void> => {
+  const settings = getSettings();
+  const command = settings.vipSyncCommand.toLowerCase();
+  if (
+    !settings.vipSyncEnabled ||
+    !command ||
+    !activeBroadcasterId ||
+    content.trim().split(/\s+/)[0]?.toLowerCase() !== command ||
+    Date.now() - lastCommandAt < COMMAND_COOLDOWN_MS
+  ) {
+    return;
+  }
+  lastCommandAt = Date.now();
+
+  const lang = LANG.current;
+  const template =
+    settings.vipSyncCommandReply.trim() ||
+    DEFAULT_COMMAND_REPLY[lang === 'ru' || lang === 'uk' ? lang : 'en'];
+  const users = storage.Read<StorageRoot>()?.vipSync?.desiredCount ?? 0;
+  await sendVipChat(
+    applyTemplate(template, {
+      months: String(settings.vipSyncMinPaidMonths),
+      users: String(users),
+      interval: String(settings.vipSyncIntervalMinutes),
+    }),
+    activeBroadcasterId
+  );
 };
 
 /**
@@ -342,6 +444,21 @@ export const runVipSync = async (
       const message = outcome.message ?? '';
       if (outcome.success) {
         (action === 'add' ? result.added : result.removed).push(login);
+        const template =
+          action === 'add'
+            ? settings.vipSyncGrantMessage
+            : settings.vipSyncRevokeMessage;
+        if (template.trim()) {
+          // shortcut: one chat line per user, a first sync can post many; add batching if it gets noisy.
+          await sendVipChat(
+            applyTemplate(template, {
+              login,
+              months: String(creditedMonths.get(id) ?? 0),
+              min_months: String(settings.vipSyncMinPaidMonths),
+            }),
+            broadcasterId
+          );
+        }
       } else if (action === 'add' && /already a vip/i.test(message)) {
         // Nothing to do: the user is already VIP.
       } else if (action === 'add' && /moderator/i.test(message)) {
@@ -356,7 +473,7 @@ export const runVipSync = async (
       }
     }
 
-    persistState(Date.now());
+    persistState(Date.now(), result.desiredCount);
     console.log(
       `[Twitch VIP sync] +${result.added.length} -${result.removed.length} errors=${result.errors.length} desired=${result.desiredCount}`
     );

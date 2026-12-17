@@ -1078,6 +1078,82 @@ const buildConfigFields = (
       },
     },
     {
+      key: 'vip_sync_grant_message',
+      type: 'textarea',
+      default: '',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Chat message when VIP is granted',
+          ru: 'Сообщение в чат при выдаче VIP',
+          uk: 'Повідомлення в чат при видачі VIP',
+        },
+        description: {
+          en: 'Placeholders: {login} — username, {months} — credited paid months, {min_months} — required months. Leave empty to send nothing.',
+          ru: 'Плейсхолдеры: {login} — ник, {months} — засчитанные платные месяцы, {min_months} — порог месяцев. Пустое поле — ничего не отправлять.',
+          uk: 'Плейсхолдери: {login} — нік, {months} — зараховані платні місяці, {min_months} — поріг місяців. Порожнє поле — нічого не надсилати.',
+        },
+        placeholder: {
+          en: 'VIP granted to @{login} ({months} months, threshold {min_months})',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_revoke_message',
+      type: 'textarea',
+      default: '',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Chat message when VIP is revoked',
+          ru: 'Сообщение в чат при снятии VIP',
+          uk: 'Повідомлення в чат при знятті VIP',
+        },
+        description: {
+          en: 'Placeholders: {login} — username. Leave empty to send nothing.',
+          ru: 'Плейсхолдеры: {login} — ник. Пустое поле — ничего не отправлять.',
+          uk: 'Плейсхолдери: {login} — нік. Порожнє поле — нічого не надсилати.',
+        },
+        placeholder: { en: 'VIP removed from @{login}' },
+      },
+    },
+    {
+      key: 'vip_sync_command',
+      type: 'text',
+      default: '!vip',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Info command',
+          ru: 'Команда с информацией',
+          uk: 'Команда з інформацією',
+        },
+        description: {
+          en: 'Viewers type this command in chat (first word, case-insensitive) and get the AutoVIP info reply. Leave empty to disable the command.',
+          ru: 'Зрители вводят эту команду в чате (первое слово, без учёта регистра) и получают ответ про АвтоВип. Пустое поле — команда отключена.',
+          uk: 'Глядачі вводять цю команду в чаті (перше слово, без урахування регістру) і отримують відповідь про АвтоВіп. Порожнє поле — команду вимкнено.',
+        },
+      },
+    },
+    {
+      key: 'vip_sync_command_reply',
+      type: 'textarea',
+      default: '',
+      visibleWhen: { key: 'vip_sync_enabled', equals: true },
+      editor: {
+        label: {
+          en: 'Info command reply',
+          ru: 'Ответ на команду',
+          uk: 'Відповідь на команду',
+        },
+        description: {
+          en: 'Placeholders: {months} — paid months required for VIP, {users} — how many users are VIP by the rules at the last sync, {interval} — sync interval in minutes. Leave empty to use the default text for the app language.',
+          ru: 'Плейсхолдеры: {months} — платных месяцев для VIP, {users} — сколько пользователей получают VIP по правилам на последней синхронизации, {interval} — интервал синхронизации в минутах. Пустое поле — текст по умолчанию на языке приложения.',
+          uk: 'Плейсхолдери: {months} — платних місяців для VIP, {users} — скільки користувачів отримують VIP за правилами на останній синхронізації, {interval} — інтервал синхронізації в хвилинах. Порожнє поле — текст за замовчуванням мовою програми.',
+        },
+      },
+    },
+    {
       key: 'vip_sync_run',
       type: 'button',
       event: 'twitchVipSyncRun',

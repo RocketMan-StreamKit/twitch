@@ -8,6 +8,7 @@ import {
 import { speakHighlightedMessage } from './highlighted-tts';
 import { getSettings } from './settings';
 import { getBroadcasterLogin } from './tracking';
+import { handleVipChatCommand } from './vip-sync';
 
 export type { TwitchEventUser } from './dashboard-user';
 export { buildTwitchProfile, toDashboardUser } from './dashboard-user';
@@ -798,6 +799,8 @@ export const pushChatFromEventSub = async (event: {
     content,
     event.message_id
   );
+
+  void handleVipChatCommand(content).catch(error => console.error(error));
 };
 
 export const pushFramedSystemChatNotification = async (event: {
