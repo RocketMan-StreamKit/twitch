@@ -1548,7 +1548,13 @@ export const RegenerateConfig = () => {
       return;
     }
 
-    stopTwitchTracking({ keepStatus: keepAuthErrorStatus });
+    stopTwitchTracking({ keepStatus: true });
+    if (!keepAuthErrorStatus) {
+      status.Update({
+        current: 'offline',
+        message: STATUS_REASONS.notAuthorized,
+      });
+    }
     keepAuthErrorStatus = false;
     await applyConfigFields(
       access_token,

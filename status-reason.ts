@@ -42,4 +42,10 @@ export const STATUS_REASONS = {
     ru: 'EventSub не отвечает (таймаут). Переподключение',
     uk: 'EventSub не відповідає (тайм-аут). Перепідключення',
   },
+  /** No saved authorization. */
+  notAuthorized: {
+    en: 'Not authorized. Log in in the addon settings',
+    ru: 'Не авторизован. Войдите в настройках аддона',
+    uk: 'Не авторизовано. Увійдіть у налаштуваннях аддона',
+  },
 } satisfies Record<string, StatusReason>;
